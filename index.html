@@ -1,0 +1,51 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Login</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1 id="store"></h1></header>
+<main style="max-width:520px">
+<div id="loginBox" class="card"><h2>Clerk Login</h2>
+<label for="clerk">Who is working?</label><select id="clerk"></select>
+<label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" placeholder="Enter PIN">
+<div id="msg" class="warn hide">Wrong PIN. Please try again.</div>
+<button class="go" onclick="login()">Start Work</button>
+<button onclick="showCreate(true)">Create Account</button></div>
+<div id="createBox" class="card hide"><h2>Create Account</h2>
+<label for="newName">Clerk name</label><input id="newName" placeholder="Your name">
+<label for="newPin">PIN (4 digits)</label><input id="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN">
+<label for="newPin2">Confirm PIN</label><input id="newPin2" type="password" inputmode="numeric" maxlength="4" placeholder="Type PIN again">
+<div id="cmsg" class="warn hide"></div>
+<button class="go" onclick="createAccount()">Save Account</button>
+<button id="backBtn" onclick="showCreate(false)">Back</button></div>
+</main>
+<script src="app.js"></script>
+<script>
+document.getElementById('store').textContent = STORE;
+function fillClerks() {
+  document.getElementById('clerk').innerHTML = load('clerks', []).map(c => `<option>${c.name}</option>`).join('');
+}
+function showCreate(on) {
+  document.getElementById('createBox').classList.toggle('hide', !on);
+  document.getElementById('loginBox').classList.toggle('hide', on);
+  document.getElementById('backBtn').classList.toggle('hide', load('clerks', []).length === 0);
+}
+function login() {
+  const name = document.getElementById('clerk').value, pin = document.getElementById('pin').value;
+  const found = load('clerks', []).find(c => c.name === name && c.pin === pin);
+  if (found) { sessionStorage.setItem('clerk', name); location.href = 'sales.html'; }
+  else document.getElementById('msg').classList.remove('hide');
+}
+function createAccount() {
+  const name = newName.value.trim(), pin = newPin.value, pin2 = newPin2.value, m = document.getElementById('cmsg');
+  const clerks = load('clerks', []);
+  let err = '';
+  if (name === '') err = 'Please type your name.';
+  else if (!/^\d{4}$/.test(pin)) err = 'PIN must be exactly 4 numbers.';
+  else if (pin !== pin2) err = 'The two PINs do not match.';
+  else if (clerks.some(c => c.name.toLowerCase() === name.toLowerCase())) err = 'That name already has an account.';
+  if (err) { m.textContent = err; m.classList.remove('hide'); return; }
+  clerks.push({ name, pin }); save('clerks', clerks);
+  newName.value = newPin.value = newPin2.value = ''; m.classList.add('hide');
+  fillClerks(); showCreate(false);
+}
+fillClerks();
+showCreate(load('clerks', []).length === 0);
+</script></body></html>

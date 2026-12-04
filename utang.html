@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Utang</title><link rel="stylesheet" href="style.css"></head><body>
+<header id="top"></header>
+<main><h2>Utang (Credit)</h2>
+<div class="stats"><div class="card">Total owed to the store<br><span id="owed" class="total"></span></div></div>
+<input id="q" placeholder="Search customer..." oninput="render()">
+<div class="scroll"><table><thead><tr><th>Customer</th><th>Owes</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>To add utang, use <b>Pay Later (Utang)</b> on the Sales page.</p></main>
+<script src="app.js"></script>
+<script>
+initPage('utang.html');
+function render() {
+  const q = $('q').value.toLowerCase();
+  const all = load('utang', []);
+  let owed = 0;
+  for (const c of all) owed += utangBalance(c);
+  $('owed').textContent = peso(owed);
+  const list = all.filter(c => c.name.toLowerCase().includes(q)).sort((a, b) => utangBalance(b) - utangBalance(a));
+  $('rows').innerHTML = list.length ? list.map(c => {
+    const b = utangBalance(c);
+    return `<tr class="${b > 0 ? 'low' : ''}"><td>${c.name}</td><td><b>${peso(b)}</b></td><td>
+    ${b > 0 ? `<button class="go" onclick="pay('${c.name.replace(/'/g, "\\'")}')">Receive Payment</button> ` : '<span class="ok">Paid</span> '}
+    <button onclick="history_('${c.name.replace(/'/g, "\\'")}')">History</button>
+    ${b <= 0 ? `<button class="bad" onclick="removeCust('${c.name.replace(/'/g, "\\'")}')">Remove</button>` : ''}</td></tr>`;
+  }).join('') : '<tr><td colspan="3">No customers with utang.</td></tr>';
+}
+const find = name => load('utang', []).find(c => c.name === name);
+async function pay(name) {
+  const bal = utangBalance(find(name));
+  const v = await popup({ title: 'Receive payment', message: `${name} owes ${peso(bal)}.`, input: { type: 'number', value: bal }, ok: 'Save payment', cancel: true });
+  if (v === null) return;
+  const amt = parseFloat(v);
+  if (isNaN(amt) || amt <= 0 || amt > bal) { popup({ title: 'Invalid amount', message: `Type an amount from ₱1 up to ${peso(bal)}.` }); return; }
+  addUtang(name, -amt, 'Payment'); toast('Payment saved'); render();
+}
+function history_(name) {
+  const c = find(name);
+  const d = modal(`<div class="card pop"><h2>${c.name}</h2>${c.history.slice().reverse().map(h =>
+    `<div class="row"><span>${h.date}<br><small>${h.note} · ${h.clerk}</small></span><b style="color:${h.amount > 0 ? 'var(--red)' : 'var(--main)'}">${h.amount > 0 ? '+' : '−'}${peso(Math.abs(h.amount))}</b></div>`).join('')}
+    <div class="row"><b>Balance</b><b>${peso(utangBalance(c))}</b></div><button id="hx">Close</button></div>`);
+  d.querySelector('#hx').onclick = () => d.remove();
+}
+async function removeCust(name) {
+  if (!await popup({ title: 'Remove customer?', message: `Remove <b>${name}</b> and their history?`, ok: 'Yes, remove', cancel: true })) return;
+  save('utang', load('utang', []).filter(c => c.name !== name)); toast('Customer removed'); render();
+}
+render();
+</script></body></html>

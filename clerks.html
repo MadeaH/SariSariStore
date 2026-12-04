@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clerks</title><link rel="stylesheet" href="style.css"></head><body>
+<header id="top"></header>
+<main><h2>Clerk Accounts</h2>
+<div class="card"><h3>Add a clerk</h3>
+<label for="n">Name</label><input id="n"><label for="p">PIN (4 digits)</label><input id="p" type="password" inputmode="numeric" maxlength="4">
+<button class="go" onclick="addClerk()">Add Clerk</button></div>
+<h2 style="margin-top:28px">All Clerks</h2>
+<table><thead><tr><th>Name</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table></main>
+<script src="app.js"></script>
+<script>
+initPage('clerks.html');
+const clerks = () => load('clerks', []);
+function render() {
+  $('rows').innerHTML = clerks().map((c, i) => `<tr><td>${c.name} ${c.name === getClerk() ? '<span class="tag">You</span>' : ''}</td>
+    <td><button onclick="editClerk(${i})">Edit</button> ${c.name === getClerk() ? '' : `<button class="bad" onclick="delClerk(${i})">Delete</button>`}</td></tr>`).join('');
+}
+function check(name, pin, skip, needPin) {
+  if (name === '') return 'Please type a name.';
+  if (needPin || pin !== '') if (!/^\d{4}$/.test(pin)) return 'PIN must be exactly 4 numbers.';
+  if (clerks().some((c, i) => i !== skip && c.name.toLowerCase() === name.toLowerCase())) return 'That name already has an account.';
+  return '';
+}
+function addClerk() {
+  const name = $('n').value.trim(), pin = $('p').value, err = check(name, pin, -1, true);
+  if (err) { popup({ title: 'Cannot add', message: err }); return; }
+  const list = clerks(); list.push({ name, pin }); save('clerks', list);
+  $('n').value = $('p').value = ''; toast('Clerk added'); render();
+}
+function editClerk(i) {
+  const c = clerks()[i];
+  const d = modal(`<div class="card pop"><h2>Edit clerk</h2><label>Name</label><input id="eN"><label>New PIN (leave empty to keep)</label>
+    <input id="eP" type="password" inputmode="numeric" maxlength="4"><div id="eW" class="warn hide"></div>
+    <div class="actions"><button class="go" id="eS">Save</button><button id="eX">Cancel</button></div></div>`);
+  d.querySelector('#eN').value = c.name;
+  d.querySelector('#eX').onclick = () => d.remove();
+  d.querySelector('#eS').onclick = () => {
+    const name = d.querySelector('#eN').value.trim(), pin = d.querySelector('#eP').value, err = check(name, pin, i, false);
+    if (err) { d.querySelector('#eW').textContent = err; d.querySelector('#eW').classList.remove('hide'); return; }
+    const list = clerks(), wasMe = list[i].name === getClerk();
+    list[i].name = name; if (pin !== '') list[i].pin = pin;
+    save('clerks', list);
+    if (wasMe) { sessionStorage.setItem('clerk', name); initPage('clerks.html'); }
+    d.remove(); toast('Clerk updated'); render();
+  };
+}
+async function delClerk(i) {
+  const list = clerks();
+  if (list.length <= 1) { popup({ title: 'Cannot delete', message: 'At least one clerk account must stay.' }); return; }
+  if (!await popup({ title: 'Delete account?', message: `Delete <b>${list[i].name}</b>? Their past sales stay in the record.`, ok: 'Yes, delete', cancel: true })) return;
+  list.splice(i, 1); save('clerks', list); toast('Clerk deleted'); render();
+}
+render();
+</script></body></html>

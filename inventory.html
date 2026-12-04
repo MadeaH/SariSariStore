@@ -1,0 +1,38 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventory</title><link rel="stylesheet" href="style.css"></head><body>
+<header id="top"></header>
+<main><h2>Inventory</h2><div id="alert"></div>
+<div class="bar"><div><label for="f">Show</label><select id="f" onchange="render()"></select></div>
+<div><label for="so">Sort by</label><select id="so" onchange="render()"><option value="name">Name (A-Z)</option><option value="low">Lowest stock first</option><option value="exp">Expiring first</option></select></div></div>
+<div class="scroll"><table><thead><tr><th>Product</th><th>Category</th><th>Stock</th><th>Status</th><th>Expiry</th><th>Add stock</th></tr></thead><tbody id="rows"></tbody></table></div></main>
+<script src="app.js"></script>
+<script>
+initPage('inventory.html');
+$('f').innerHTML = ['All', ...CATEGORIES].map(c => `<option>${c}</option>`).join('');
+function render() {
+  const all = load('products', []), labels = { out: 'OUT OF STOCK', low: 'LOW', ok: 'OK' };
+  const needStock = all.filter(p => stockStatus(p.stock) !== 'ok').length;
+  const needExp = all.filter(p => ['expired', 'soon'].includes(expiryStatus(p))).length;
+  $('alert').innerHTML = (needStock ? `<div class="warn">${needStock} product${needStock > 1 ? 's' : ''} need restocking.</div>` : '')
+    + (needExp ? `<div class="warn">${needExp} product${needExp > 1 ? 's are' : ' is'} expired or expiring soon.</div>` : '');
+  const list = all.filter(p => $('f').value === 'All' || catOf(p) === $('f').value);
+  if ($('so').value === 'low') list.sort((a, b) => a.stock - b.stock);
+  else if ($('so').value === 'exp') list.sort((a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999'));
+  else list.sort((a, b) => a.name.localeCompare(b.name));
+  $('rows').innerHTML = list.map(p => {
+    const st = stockStatus(p.stock), ex = expiryStatus(p);
+    const cls = (st === 'out' || ex === 'expired') ? 'out' : (st === 'low' || ex === 'soon') ? 'low' : '';
+    const exText = p.expiry ? p.expiry + (ex === 'expired' ? ' <b>EXPIRED</b>' : ex === 'soon' ? ' <b>SOON</b>' : '') : '—';
+    return `<tr class="${cls}"><td>${p.name}</td><td><span class="tag">${catOf(p)}</span></td><td><b>${p.stock}</b></td><td>${labels[st]}</td><td>${exText}</td>
+    <td><input id="a${p.id}" type="number" min="1" style="width:100px;margin:0"> <button class="go" onclick="restock(${p.id})">Add</button></td></tr>`;
+  }).join('') || '<tr><td colspan="6">No products here.</td></tr>';
+}
+function restock(id) {
+  const qty = parseInt($('a' + id).value);
+  if (isNaN(qty) || qty < 1) { popup({ title: 'Type a number', message: 'Enter how many to add (1 or more).' }); return; }
+  const list = load('products', []), item = list.find(x => x.id === id);
+  item.stock += qty; save('products', list);
+  toast(`Added ${qty} to ${item.name}`); render();
+}
+render();
+</script></body></html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Products</title><link rel="stylesheet" href="style.css"></head><body>
+<header id="top"></header>
+<main><h2>Add a Product</h2><div class="card">
+<label for="n">Product name</label><input id="n">
+<label for="c">Category</label><div class="actions" style="flex-wrap:nowrap"><select id="c" style="margin-bottom:16px"></select><button onclick="newCategory()" style="margin-bottom:16px;white-space:nowrap">+ New</button></div>
+<div class="bar"><div><label for="co">Quick code (optional)</label><input id="co"></div>
+<div><label for="p">Selling price (₱)</label><input id="p" type="number" min="0"></div>
+<div><label for="cs">Cost price (₱)</label><input id="cs" type="number" min="0"></div>
+<div><label for="s">Starting stock</label><input id="s" type="number" min="0"></div>
+<div><label for="ex">Expiry date (optional)</label><input id="ex" type="date"></div></div>
+<button class="go" onclick="addProduct()">Add Product</button></div>
+<h2 style="margin-top:28px">Product List</h2>
+<div class="bar"><div><label for="f">Show</label><select id="f" onchange="render()"></select></div>
+<div><label for="so">Sort by</label><select id="so" onchange="render()"><option value="name">Name (A-Z)</option><option value="price">Price (low to high)</option></select></div>
+<div><label>&nbsp;</label><button onclick="manageCats()" style="margin-top:6px">Manage Categories</button></div></div>
+<div class="scroll"><table><thead><tr><th>Name</th><th>Category</th><th>Code</th><th>Price</th><th>Cost</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table></div></main>
+<script src="app.js"></script>
+<script>
+initPage('products.html');
+function fillCats(pick) {
+  const f = $('f').value || 'All';
+  $('c').innerHTML = CATEGORIES.map(c => `<option>${c}</option>`).join('');
+  $('f').innerHTML = ['All', ...CATEGORIES].map(c => `<option>${c}</option>`).join('');
+  $('f').value = CATEGORIES.includes(f) || f === 'All' ? f : 'All';
+  if (pick) $('c').value = pick;
+}
+async function newCategory() { const name = await addCategory(); if (name) fillCats(name); }
+fillCats();
+function render() {
+  const list = load('products', []).filter(p => $('f').value === 'All' || catOf(p) === $('f').value);
+  if ($('so').value === 'price') list.sort((a, b) => a.price - b.price);
+  else list.sort((a, b) => a.name.localeCompare(b.name));
+  $('rows').innerHTML = list.length ? list.map(p =>
+    `<tr><td>${p.name}</td><td><span class="tag">${catOf(p)}</span></td><td>${p.code || '—'}</td><td>${peso(p.price)}</td><td>${p.cost ? peso(p.cost) : '—'}</td>
+    <td><button onclick="editProduct(${p.id})">Edit</button> <button class="bad" onclick="removeProduct(${p.id})">Remove</button></td></tr>`).join('')
+    : '<tr><td colspan="6">No products here.</td></tr>';
+}
+function codeTaken(list, code, id) { return code !== '' && list.some(x => x.id !== id && (x.code || '').toLowerCase() === code.toLowerCase()); }
+function addProduct() {
+  const name = $('n').value.trim(), price = parseFloat($('p').value), cost = parseFloat($('cs').value) || 0;
+  const stock = parseInt($('s').value) || 0, code = $('co').value.trim(), list = load('products', []);
+  if (name === '' || isNaN(price) || price < 0) { popup({ title: 'Missing information', message: 'Please enter a name and a valid price.' }); return; }
+  if (list.some(x => x.name.toLowerCase() === name.toLowerCase())) { popup({ title: 'Already added', message: 'That product is already in the list.' }); return; }
+  if (codeTaken(list, code, null)) { popup({ title: 'Code already used', message: 'Please choose a different quick code.' }); return; }
+  list.push({ id: Date.now(), name, price, cost, stock, category: $('c').value, code, expiry: $('ex').value }); save('products', list);
+  for (const id of ['n', 'co', 'p', 'cs', 's', 'ex']) $(id).value = '';
+  toast('Product added'); render();
+}
+function editProduct(id) {
+  const list = load('products', []), item = list.find(x => x.id === id);
+  const opts = pick => CATEGORIES.map(c => `<option ${c === pick ? 'selected' : ''}>${c}</option>`).join('');
+  const d = modal(`<div class="card pop"><h2>Edit product</h2>
+    <label>Product name</label><input id="eN">
+    <label>Category</label><div class="actions" style="flex-wrap:nowrap"><select id="eC" style="margin-bottom:16px">${opts(catOf(item))}</select><button id="eNew" style="margin-bottom:16px;white-space:nowrap">+ New</button></div>
+    <label>Quick code</label><input id="eCo" value="${item.code || ''}">
+    <label>Selling price (₱)</label><input id="eP" type="number" min="0" value="${item.price}">
+    <label>Cost price (₱)</label><input id="eCs" type="number" min="0" value="${item.cost || ''}">
+    <label>Expiry date</label><input id="eEx" type="date" value="${item.expiry || ''}">
+    <div id="eW" class="warn hide"></div>
+    <div class="actions"><button class="go" id="eS">Save</button><button id="eX">Cancel</button></div></div>`);
+  d.querySelector('#eN').value = item.name;
+  d.querySelector('#eX').onclick = () => d.remove();
+  d.querySelector('#eNew').onclick = async () => {
+    const name = await addCategory();
+    if (name) d.querySelector('#eC').innerHTML = opts(name);
+  };
+  d.querySelector('#eS').onclick = () => {
+    const g = s => d.querySelector(s).value, name = g('#eN').trim(), price = parseFloat(g('#eP')), code = g('#eCo').trim(), w = d.querySelector('#eW');
+    let err = '';
+    if (name === '') err = 'Please type a product name.';
+    else if (isNaN(price) || price < 0) err = 'Please type a valid price.';
+    else if (list.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) err = 'Another product already has that name.';
+    else if (codeTaken(list, code, id)) err = 'Another product already uses that code.';
+    if (err) { w.textContent = err; w.classList.remove('hide'); return; }
+    Object.assign(item, { name, price, code, category: g('#eC'), cost: parseFloat(g('#eCs')) || 0, expiry: g('#eEx') });
+    save('products', list); d.remove(); toast('Product updated'); render();
+  };
+}
+async function removeProduct(id) {
+  const item = load('products', []).find(x => x.id === id);
+  if (await popup({ title: 'Remove product?', message: `Remove <b>${item.name}</b> from the list?`, ok: 'Yes, remove', cancel: true })) {
+    save('products', load('products', []).filter(x => x.id !== id)); toast('Product removed'); render();
+  }
+}
+function manageCats() {
+  const d = modal('<div class="card pop"><h2>Categories</h2><div id="catList"></div><div class="actions"><button class="go" id="catAdd">+ New</button><button id="catX">Close</button></div></div>');
+  const draw = () => {
+    d.querySelector('#catList').innerHTML = CATEGORIES.map(c => `<div class="row"><span>${c}</span>${c === 'Others' ? '<span class="tag">Fixed</span>' :
+      `<span><button data-a="ren" data-c="${c}">Rename</button> <button class="bad" data-a="del" data-c="${c}">Delete</button></span>`}</div>`).join('');
+  };
+  d.querySelector('#catX').onclick = () => d.remove();
+  d.querySelector('#catAdd').onclick = async () => { if (await addCategory()) { draw(); fillCats(); } };
+  d.onclick = async e => {
+    const b = e.target.closest('button[data-a]');
+    if (!b) return;
+    const c = b.dataset.c;
+    if (b.dataset.a === 'ren') {
+      const v = await popup({ title: 'Rename category', message: c, input: { value: c }, ok: 'Save', cancel: true });
+      if (v === null) return;
+      const n = v.replace(/[<>&"'\\]/g, '').trim();
+      if (!n || CATEGORIES.some(x => x !== c && x.toLowerCase() === n.toLowerCase())) { popup({ title: 'Cannot rename', message: 'Please type a new, unused name.' }); return; }
+      renameCategory(c, n);
+    } else if (await popup({ title: 'Delete category?', message: `Products in <b>${c}</b> will move to Others.`, ok: 'Yes, delete', cancel: true })) deleteCategory(c);
+    else return;
+    draw(); fillCats(); render();
+  };
+  draw();
+}
+render();
+</script></body></html>

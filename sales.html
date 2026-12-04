@@ -1,0 +1,130 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sales</title><link rel="stylesheet" href="style.css"></head><body>
+<header id="top"></header>
+<main><h2>Make a Sale</h2>
+<div class="bar"><input id="search" placeholder="Search product..." oninput="render()">
+<input id="code" placeholder="Type quick code, press Enter" onkeydown="if(event.key==='Enter')addByCode()"></div>
+<div id="chips" class="chips"></div><div id="products" class="grid"></div>
+<h2>Payment</h2><div class="card">
+<div>Total: <span id="total" class="total">₱0.00</span></div>
+<label for="cash">Cash received</label><input id="cash" type="number" min="0" oninput="update()">
+<div id="quick" class="chips"></div>
+<div>Change: <span id="change" class="total">₱0.00</span></div>
+<div id="warn" class="warn hide"></div>
+<div class="actions"><button class="go" onclick="completeSale(false)">Complete Sale</button>
+<button onclick="payLater()">Pay Later (Utang)</button>
+<button onclick="holdOrder()">Hold Order</button>
+<button id="heldBtn" onclick="showHeld()">Held Orders</button>
+<button class="bad" onclick="cart={};render()">Clear</button></div></div></main>
+<script src="app.js"></script>
+<script>
+initPage('sales.html');
+let cart = {}, cat = 'All', heldModal = null; // cart: id -> qty
+function drawChips() {
+  $('chips').innerHTML = ['All', ...CATEGORIES].map(c => `<button class="chip ${c === cat ? 'on' : ''}" onclick="setCat('${c}')">${c}</button>`).join('');
+  $('quick').innerHTML = [20, 50, 100, 500, 1000].map(n => `<button class="chip" onclick="setCash(${n})">₱${n}</button>`).join('') + '<button class="chip" onclick="setCash(0)">Exact</button>';
+}
+function setCat(c) { cat = c; drawChips(); render(); }
+function setCash(n) { $('cash').value = n === 0 ? computeTotal(cartItems()) : n; update(); }
+function render() {
+  const q = $('search').value.toLowerCase();
+  const list = load('products', []).filter(p => (cat === 'All' || catOf(p) === cat) && p.name.toLowerCase().includes(q));
+  $('products').innerHTML = list.length ? list.map(p => `
+    <div class="card"><span class="tag">${catOf(p)}</span>${p.code ? ` <span class="tag">Code ${p.code}</span>` : ''}<br><b>${p.name}</b><br>${peso(p.price)} · Stock: ${p.stock}
+    ${expiryStatus(p) === 'expired' ? '<div class="warn" style="margin:8px 0 0;padding:6px 10px">EXPIRED</div>' : ''}
+    <div class="qty"><button onclick="change(${p.id},-1)">−</button><span>${cart[p.id] || 0}</span><button onclick="change(${p.id},1)">+</button></div></div>`).join('')
+    : '<p>No products found.</p>';
+  $('heldBtn').textContent = `Held Orders (${load('held', []).length})`;
+  update();
+}
+function change(id, d) {
+  const p = load('products', []).find(x => x.id === id);
+  const q = (cart[id] || 0) + d;
+  if (q < 0) return;
+  if (d > 0 && expiryStatus(p) === 'expired') { popup({ title: 'Expired item', message: `${p.name} is expired and cannot be sold.` }); return; }
+  if (q > p.stock) { popup({ title: 'Not enough stock', message: `Only ${p.stock} left of ${p.name}.` }); return; }
+  cart[id] = q; render();
+}
+function addByCode() {
+  const v = $('code').value.trim().toLowerCase();
+  if (!v) return;
+  const p = load('products', []).find(x => (x.code || '').toLowerCase() === v);
+  $('code').value = '';
+  if (!p) { popup({ title: 'Code not found', message: `No product has the code <b>${v}</b>.` }); return; }
+  change(p.id, 1);
+}
+function cartItems() {
+  const items = [];
+  for (const p of load('products', [])) if (cart[p.id] > 0) items.push({ id: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty: cart[p.id] });
+  return items;
+}
+function showWarn(t) { $('warn').textContent = t; $('warn').classList.remove('hide'); }
+function update() {
+  const total = computeTotal(cartItems()), cash = parseFloat($('cash').value);
+  $('total').textContent = peso(total);
+  $('warn').classList.add('hide');
+  if (total > 0 && !isNaN(cash)) {
+    if (checkPayment(cash, total)) $('change').textContent = peso(computeChange(cash, total));
+    else { $('change').textContent = peso(0); showWarn('Cash is not enough. Short by ' + peso(total - cash)); }
+  } else $('change').textContent = peso(0);
+}
+// Hold / resume orders
+async function holdOrder() {
+  if (!cartItems().length) { popup({ title: 'Nothing to hold', message: 'Add items first.' }); return; }
+  const label = await popup({ title: 'Hold this order', message: 'Customer name or note:', input: { value: '' }, ok: 'Hold', cancel: true });
+  if (label === null) return;
+  const held = load('held', []);
+  held.push({ id: Date.now(), label: label.trim() || 'Customer', cart, clerk: getClerk(), time: new Date().toLocaleTimeString() });
+  save('held', held); cart = {}; $('cash').value = ''; render(); toast('Order on hold');
+}
+function showHeld() {
+  const held = load('held', []);
+  heldModal = modal(`<div class="card pop"><h2>Held Orders</h2>${held.length ? held.map(h => `<div class="row"><span><b>${h.label}</b><br>${h.time} · ${h.clerk}</span>
+    <span><button class="go" onclick="resumeHeld(${h.id})">Resume</button> <button class="bad" onclick="dropHeld(${h.id})">Delete</button></span></div>`).join('') : '<p>No held orders.</p>'}
+    <button onclick="heldModal.remove()">Close</button></div>`);
+}
+function resumeHeld(id) {
+  if (cartItems().length) { popup({ title: 'Current order not empty', message: 'Finish or hold the current order first.' }); return; }
+  const held = load('held', []);
+  cart = held.find(h => h.id === id).cart;
+  save('held', held.filter(h => h.id !== id)); heldModal.remove(); render();
+}
+async function dropHeld(id) {
+  if (!await popup({ title: 'Delete held order?', message: 'This cannot be undone.', ok: 'Yes, delete', cancel: true })) return;
+  save('held', load('held', []).filter(h => h.id !== id)); heldModal.remove(); render(); showHeld();
+}
+// Utang sale
+async function payLater() {
+  if (!cartItems().length) { popup({ title: 'No items yet', message: 'Please choose at least one item.' }); return; }
+  const name = await popup({ title: 'Pay later (utang)', message: 'Customer name:', input: { value: '' }, ok: 'Charge to utang', cancel: true });
+  if (name === null) return;
+  if (!name.trim()) { popup({ title: 'No name', message: 'Please type the customer name.' }); return; }
+  completeSale(true, name.trim());
+}
+function completeSale(credit, customer) {
+  const items = cartItems(), total = computeTotal(items), cash = credit ? 0 : parseFloat($('cash').value);
+  if (items.length === 0) { popup({ title: 'No items yet', message: 'Please choose at least one item.' }); return; }
+  if (!credit && !checkPayment(cash, total)) { popup({ title: 'Cash is not enough', message: 'Please enter the correct cash amount.' }); return; }
+  const products = load('products', []);
+  for (const it of items) {
+    const p = products.find(x => x.id === it.id);
+    if (!p || p.stock < it.qty) { popup({ title: 'Not enough stock', message: `${it.name} has only ${p ? p.stock : 0} left.` }); return; }
+  }
+  for (const it of items) products.find(p => p.id === it.id).stock -= it.qty; // reduce inventory
+  save('products', products);
+  const sale = { date: new Date().toLocaleString(), day: new Date().toLocaleDateString('en-CA'), clerk: getClerk(), items, total, cash, change: credit ? 0 : computeChange(cash, total) };
+  if (credit) { sale.credit = true; sale.customer = customer; addUtang(customer, total, 'Sale on credit'); }
+  const sales = load('sales', []); sales.push(sale); save('sales', sales);
+  const low = products.filter(p => items.some(i => i.id === p.id) && stockStatus(p.stock) !== 'ok');
+  showReceipt(sale, true, () => {
+    cart = {}; $('cash').value = ''; render();
+    if (low.length) popup({ title: 'Low stock alert', message: low.map(p => `${p.name}: ${p.stock} left`).join('<br>') + '<br>Please restock soon.' });
+  });
+}
+drawChips(); render();
+const exp = load('products', []).filter(p => ['expired', 'soon'].includes(expiryStatus(p)));
+if (exp.length && !sessionStorage.getItem('expShown')) {
+  sessionStorage.setItem('expShown', '1');
+  popup({ title: 'Expiry alert', message: exp.map(p => `${p.name}: ${expiryStatus(p) === 'expired' ? '<b>EXPIRED</b>' : 'expires ' + p.expiry}`).join('<br>') });
+}
+</script></body></html>
